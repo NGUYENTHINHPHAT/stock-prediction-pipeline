@@ -33,6 +33,10 @@ class Settings(BaseSettings):
         description="Window for technical indicators"
     )
     
+    # Local DuckDB store: price cache + prediction log
+    use_price_cache: bool = Field(default=True, description="Serve prices from the local DuckDB cache")
+    price_db_path: str = Field(default="data/market.duckdb", description="DuckDB file path")
+
     # MLflow
     mlflow_tracking_uri: str = Field(
         default="./mlruns",

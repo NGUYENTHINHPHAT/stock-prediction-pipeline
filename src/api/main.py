@@ -333,6 +333,7 @@ async def predict(request: PredictionRequest):
             )
         
         log.info(f"Predictions generated for {len(results)} symbols")
+        _log_predictions(latest_data, probabilities, [r.base_rate for r in results])
         
         return PredictionResponse(
             predictions=results,
@@ -343,6 +344,34 @@ async def predict(request: PredictionRequest):
     except Exception as e:
         log.error(f"Prediction error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _log_predictions(latest_data: pd.DataFrame, probabilities, base_rates) -> None:
+    """Record predictions in the DuckDB store so they can be scored once the horizon
+    passes. Logging must never break a prediction, so failures are only warned."""
+    store = getattr(state.data_fetcher, "store", None)
+    if store is None:
+        return
+    try:
+        store.log_predictions(pd.DataFrame({
+            "as_of_date": pd.to_datetime(latest_data["date"]).values,
+            "symbol": latest_data["symbol"].values,
+            "horizon_days": settings.prediction_horizon,
+            "model_version": state.last_trained.isoformat() if state.last_trained else "unknown",
+            "p_up": probabilities,
+            "base_rate": base_rates,
+        }))
+    except Exception as e:
+        log.warning(f"Could not log predictions: {e}")
+
+
+@app.get("/track-record")
+async def track_record():
+    """Live predictions scored against realized returns once the horizon has passed."""
+    store = getattr(state.data_fetcher, "store", None)
+    if store is None:
+        raise HTTPException(status_code=404, detail="Price store disabled (USE_PRICE_CACHE=false)")
+    return store.track_record(settings.prediction_horizon)
 
 
 # Training endpoint

@@ -64,3 +64,20 @@ def test_signal_label_thresholds():
     assert main.signal_label(0.01) == "no edge"
     assert main.signal_label(-0.05) == "weak tilt"
     assert main.signal_label(0.10) == "moderate tilt"
+
+
+def test_predictions_are_logged_to_store(client, tmp_path):
+    from src.data.store import PriceStore
+    main.state.data_fetcher.store = PriceStore(tmp_path / "m.duckdb", downloader=lambda *a: None)
+    try:
+        client.post("/predict", json={"symbols": SYMBOLS})
+        client.post("/predict", json={"symbols": SYMBOLS})   # same day: overwritten, not duplicated
+        rec = client.get("/track-record").json()
+        assert rec["n_logged"] == len(SYMBOLS)
+        assert rec["n_scored"] == 0      # horizon hasn't passed for today's prediction
+    finally:
+        main.state.data_fetcher.store = None
+
+
+def test_track_record_404_when_store_disabled(client):
+    assert client.get("/track-record").status_code == 404

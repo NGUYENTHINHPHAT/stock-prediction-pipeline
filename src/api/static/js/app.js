@@ -232,6 +232,26 @@ function renderResults(data) {
             </div>
         `;
     }).join('');
+
+    loadTrackRecord();
+}
+
+// Every prediction is logged to DuckDB and scored once its horizon has passed.
+async function loadTrackRecord() {
+    const el = document.getElementById('track-record');
+    try {
+        const res = await fetch('/track-record');
+        if (!res.ok) return;
+        const tr = await res.json();
+        el.textContent = tr.n_scored > 0
+            ? `Live track record: ${tr.n_scored} predictions scored since ${tr.first_date}, `
+              + `hit rate ${pct(tr.hit_rate)} vs ${pct(tr.realized_up_rate)} of those stocks actually rising.`
+            : `Live track record: ${tr.n_logged} prediction${tr.n_logged === 1 ? '' : 's'} logged; `
+              + `each is scored against the realized return after ${tr.horizon_days} trading days.`;
+        el.classList.remove('hidden');
+    } catch (e) {
+        /* the track record is optional */
+    }
 }
 
 // ===== Backtest panel =====

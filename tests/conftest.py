@@ -42,3 +42,10 @@ def feature_panel(ohlcv) -> pd.DataFrame:
     df["f1"] = rng.normal(size=len(df))
     df["f2"] = rng.normal(size=len(df))
     return df.dropna().reset_index(drop=True)
+
+
+@pytest.fixture(autouse=True)
+def no_price_cache(monkeypatch):
+    """Tests never touch the real data/market.duckdb; store tests use tmp_path."""
+    from src.utils.config import settings
+    monkeypatch.setattr(settings, "use_price_cache", False)

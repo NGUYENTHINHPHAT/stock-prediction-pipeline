@@ -10,6 +10,7 @@ from ta.momentum import RSIIndicator, StochasticOscillator
 from ta.volatility import BollingerBands, AverageTrueRange
 from src.utils.logger import log
 from src.utils.config import settings
+from src.data.sql_features import MARKET_TICKERS, add_forward_return_labels, add_market_features
 
 
 class FeatureEngineer:
@@ -35,17 +36,9 @@ class FeatureEngineer:
         Returns:
             DataFrame with target variable
         """
-        df = df.copy()
-        
-        # Group by symbol to avoid mixing different stocks
-        df['future_close'] = df.groupby('symbol')['close'].shift(-horizon)
-        df['target_return'] = (df['future_close'] - df['close']) / df['close']
-        
-        # Binary classification: price goes up (1) or down (0)
-        df['target_direction'] = (df['target_return'] > 0).astype(int)
-        
-        return df
-    
+        # Defined in SQL (LEAD over each symbol's own history): see sql_features.py
+        return add_forward_return_labels(df, horizon)
+
     def add_price_features(self, df: pd.DataFrame) -> pd.DataFrame:
         """Add price-based features"""
         df = df.copy()
@@ -176,7 +169,7 @@ class FeatureEngineer:
           - XLK 1d/5d return: tech sector momentum
           - days_to_earnings: proximity to next earnings announcement
         """
-        import yfinance as yf
+        import yfinance as yf  # earnings dates only
 
         def _naive_date(s: pd.Series) -> pd.Series:
             """Strip timezone and normalize to midnight — works on any datetime Series."""
@@ -188,43 +181,18 @@ class FeatureEngineer:
         df = df.copy()
         df['date'] = _naive_date(df['date'])
 
-        start = df['date'].min() - pd.Timedelta(days=30)  # buffer for pct_change warmup
+        start = df['date'].min() - pd.Timedelta(days=30)  # buffer for 5-day return warmup
         end   = df['date'].max() + pd.Timedelta(days=1)
 
-        # --- VIX, SPY, XLK ---
-        raw = {}
-        for ticker in ['^VIX', 'SPY', 'XLK']:
-            try:
-                data = yf.download(ticker, start=start, end=end,
-                                   progress=False, auto_adjust=True)
-                close = data['Close']
-                if isinstance(close, pd.DataFrame):
-                    close = close.iloc[:, 0]
-                raw[ticker] = close.rename(ticker)
-                log.info(f"Fetched {ticker}: {len(data)} rows")
-            except Exception as e:
-                log.warning(f"Could not fetch {ticker}: {e}")
-
-        if raw:
-            ext = pd.concat(raw.values(), axis=1)
-            ext.index.name = 'date'
-            ext = ext.reset_index()
-            ext['date'] = _naive_date(ext['date'])
-
-            if '^VIX' in ext.columns:
-                ext['vix'] = ext['^VIX']
-            if 'SPY' in ext.columns:
-                ext['spy_return_1d'] = ext['SPY'].pct_change(1)
-                ext['spy_return_5d'] = ext['SPY'].pct_change(5)
-            if 'XLK' in ext.columns:
-                ext['xlk_return_1d'] = ext['XLK'].pct_change(1)
-                ext['xlk_return_5d'] = ext['XLK'].pct_change(5)
-
-            keep = ['date', 'vix', 'spy_return_1d', 'spy_return_5d',
-                    'xlk_return_1d', 'xlk_return_5d']
-            keep = [c for c in keep if c in ext.columns]
-            df = df.merge(ext[keep], on='date', how='left')
-            log.info(f"Merged market features: {[c for c in keep if c != 'date']}")
+        # --- VIX, SPY, XLK: cached in the price store, joined point-in-time in SQL ---
+        try:
+            from src.data.fetcher import DataFetcher
+            market = DataFetcher().fetch(list(MARKET_TICKERS), start.to_pydatetime(), end.to_pydatetime())
+            market['date'] = _naive_date(market['date'])
+            df = add_market_features(df, market)
+            log.info(f"Merged market features from {sorted(market['symbol'].unique())}")
+        except Exception as e:
+            log.warning(f"Could not add market features: {e}")
 
         # --- Days to next earnings ---
         earnings_lookup = {}

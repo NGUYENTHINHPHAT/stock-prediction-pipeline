@@ -71,3 +71,7 @@ htmlcov/
 
 # Backtest outputs (report + chart are committed)
 results/oos_predictions.csv
+
+# Local DuckDB price cache / prediction log
+data/*.duckdb
+data/*.duckdb.wal

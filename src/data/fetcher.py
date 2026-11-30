@@ -10,7 +10,16 @@ from src.utils.config import settings
 
 
 class DataFetcher:
-    """Fetch daily OHLCV bars for a list of symbols"""
+    """Fetch daily OHLCV bars, served from the local DuckDB price store when enabled."""
+
+    def __init__(self, use_cache: Optional[bool] = None, store=None):
+        self.store = store
+        if self.store is None and (settings.use_price_cache if use_cache is None else use_cache):
+            from src.data.store import PriceStore
+            try:
+                self.store = PriceStore(settings.price_db_path, downloader=self.fetch_yahoo_finance)
+            except Exception as e:  # e.g. file locked by another process
+                log.warning(f"Price store unavailable ({e}); downloading directly")
 
     def fetch_yahoo_finance(
         self,
@@ -72,7 +81,11 @@ class DataFetcher:
         
         # Combine all symbols
         combined_df = pd.concat(all_data, ignore_index=True)
-        combined_df['date'] = pd.to_datetime(combined_df['date'])
+        # Exchange-local trading day as a naive date (Yahoo returns tz-aware midnights)
+        dates = pd.to_datetime(combined_df['date'])
+        if dates.dt.tz is not None:
+            dates = dates.dt.tz_localize(None)
+        combined_df['date'] = dates.dt.normalize()
         
         log.info(f"Total rows fetched: {len(combined_df)}")
         return combined_df
@@ -97,4 +110,14 @@ class DataFetcher:
         if symbols is None:
             symbols = settings.symbol_list
         
+        if start_date is None:
+            start_date = datetime.now() - timedelta(days=settings.lookback_days)
+        if end_date is None:
+            end_date = datetime.now()
+
+        if self.store is not None:
+            try:
+                return self.store.get(symbols, start_date, end_date)
+            except Exception as e:  # e.g. database locked by another process
+                log.warning(f"Price store unavailable ({e}); downloading directly")
         return self.fetch_yahoo_finance(symbols, start_date, end_date)
