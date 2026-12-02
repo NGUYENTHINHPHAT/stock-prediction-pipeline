@@ -1,10 +1,10 @@
 {
-  "max_depth": 3,
-  "learning_rate": 0.14569565259496606,
+  "max_depth": 8,
+  "learning_rate": 0.042576995796210354,
   "min_child_weight": 4,
-  "subsample": 0.614308820785683,
-  "colsample_bytree": 0.6048234182334546,
-  "gamma": 4.555278172266476,
-  "reg_alpha": 1.1273351310733442,
-  "reg_lambda": 0.00018376744336887882
+  "subsample": 0.7160313318417808,
+  "colsample_bytree": 0.7312299528464062,
+  "gamma": 4.455499363942956,
+  "reg_alpha": 1.741852519513695,
+  "reg_lambda": 2.948595773647345
 }

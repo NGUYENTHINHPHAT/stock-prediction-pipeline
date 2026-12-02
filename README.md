@@ -19,7 +19,7 @@ pinned: false
 
 This is an end-to-end machine-learning pipeline that predicts whether AAPL, MSFT, GOOGL, AMZN and TSLA will be up or down a week from now. It then tests that prediction the way a quant research team would: leakage-safe walk-forward evaluation, a backtest with transaction costs, naive baselines, and permutation tests for statistical significance.
 
-**The result is negative, and that is the point.** On public technical indicators for the most heavily traded stocks in the world, the model has **no statistically significant edge**: AUC 0.51, p = 0.15. It does not beat simply predicting "up" every week. The project shows how to reach that conclusion rigorously instead of reporting a lucky 57% accuracy from a leaky split.
+**The result is negative, and that is the point.** On public technical indicators for the most heavily traded stocks in the world, the model has **no statistically significant edge**: AUC 0.49, p = 0.72. It does not beat simply predicting "up" every week. The project shows how to reach that conclusion rigorously instead of reporting a lucky 57% accuracy from a leaky split.
 
 ![Research dashboard](docs/images/dashboard.png)
 
@@ -34,28 +34,29 @@ Out-of-sample **Nov 2022 → Nov 2026**, 5-fold purged walk-forward, 5-day horiz
 | Always predict UP (baseline) | **55.1%** | 0.500 |
 | Momentum: sign of 5-day return | 50.7% | 0.497 |
 | Logistic regression | 49.2% | 0.499 |
-| **XGBoost (tuned)** | 51.4% | 0.512 |
+| **XGBoost (tuned)** | 48.2% | 0.487 |
 
 | Strategy (net of costs) | Sharpe | CAGR | Max drawdown | Time invested |
 |---|---|---|---|---|
 | Buy & hold, equal weight | **1.08** | **27.1%** | −27.8% | 100% |
 | Momentum long/flat | 0.71 | 10.5% | −13.8% | 54% |
-| XGBoost long/flat (P(up) > 0.55) | 0.73 | 4.9% | −7.2% | 16% |
-| XGBoost long/short, market-neutral | −0.45 | −6.8% | −40.0% | 100% |
+| XGBoost long/flat (P(up) > 0.55) | 0.63 | 3.6% | −4.6% | 8% |
+| XGBoost long/short, market-neutral | −0.51 | −8.3% | −42.7% | 100% |
 
 **Is any edge real?**
 
 | Test | Statistic | p-value |
 |---|---|---|
-| Overall skill: AUC, labels permuted (1,010 non-overlapping obs) | AUC 0.519 vs null 0.499 | **0.15** |
-| Stock-picking skill: mean weekly rank IC, returns shuffled *within* each date | IC −0.017 | **0.65** |
-| Block bootstrap, Sharpe(model) − Sharpe(buy & hold) | −0.35, 95% CI [−1.63, +0.56] | n/a |
+| Overall skill: AUC, labels permuted (1,010 non-overlapping obs) | AUC 0.489 vs null 0.499 | **0.72** |
+| Stock-picking skill: mean weekly rank IC, returns shuffled *within* each date | IC +0.023 | **0.27** |
+| Block bootstrap, Sharpe(model) − Sharpe(buy & hold) | −0.45, 95% CI [−1.77, +0.62] | n/a |
 
 **Reading the results**
 - **The model doesn't beat the base rate.** In a 4-year bull market for mega-cap tech, "always up" was right 55% of the time, and nothing here beats it.
-- **The lower drawdown isn't skill.** The long/flat strategy sits in cash 84% of the time, which is why its drawdown is smaller. Buy & hold still earned roughly 5× the return.
-- **The cleanest test of stock picking fails.** The market-neutral version removes market direction, and it loses money, which matches the slightly negative rank IC.
-- **The small AUC wobble is fragile, not a signal.** Correcting the 5-day SPY/XLK returns on just 40 of 6,070 rows moved AUC from 0.494 to 0.512. A real edge doesn't swing that much on a data fix; noise does.
+- **The lower drawdown isn't skill.** The long/flat strategy sits in cash 92% of the time, which is why its drawdown is smaller. Buy & hold still earned roughly 7× the return.
+- **The cleanest test of stock picking fails.** The market-neutral version removes market direction, and it loses money (Sharpe −0.51). Its rank IC of +0.02 can't be told apart from zero (p = 0.27).
+- **Tuning overfits the validation window.** Retuned with Optuna on the purged split, the best of 50 trials reached a validation AUC of 0.544. The same settings scored 0.500 on the untouched test window and 0.487 across the 4-year walk-forward. Picking the best of many noisy scores selects luck (the winner's curse). The old settings happened to score 0.512 out of sample, but keeping whichever version looks best would be the same mistake again, so the retuned ones are used.
+- **AUC moves with every small change, which is what noise does.** The holiday fix below (40 of 6,070 rows) moved it from 0.494 to 0.512, and retuning moved it to 0.487. A real edge would be more stable.
 - **This is what market efficiency predicts.** Freely available price and volume indicators on the most-traded stocks shouldn't carry an edge. A model claiming 80% accuracy here almost certainly has leakage.
 
 ---
@@ -177,15 +178,15 @@ curl -X POST localhost:8000/predict -H "Content-Type: application/json" \
 ```json
 {
   "symbol": "AAPL",
-  "p_up": 0.535,
+  "p_up": 0.541,
   "base_rate": 0.571,
-  "edge": -0.036,
+  "edge": -0.030,
   "rank": 1,
   "signal": "weak tilt"
 }
 ```
 
-`p_up` alone is misleading: 53.5% sounds bullish until you see that this stock rose 57% of the time anyway. So each prediction comes with the stock's historical **base rate** and the **edge** over it.
+`p_up` alone is misleading: 54% sounds bullish until you see that this stock rose 57% of the time anyway. So each prediction comes with the stock's historical **base rate** and the **edge** over it.
 
 ---
 
